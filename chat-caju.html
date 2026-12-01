@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Cajú — Assistente Virtual do PPG Letras</title>
+  <style>
+    * { box-sizing: border-box; font-family: Arial, sans-serif; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+    #chat-janela { width: 100%; height: 100vh; background: #fff; border: 2px solid #e64a19; border-radius: 14px; display: flex; flex-direction: column; overflow: hidden; }
+    #chat-cabecalho { background: linear-gradient(90deg, #d83b18, #f59e0b); color: white; padding: 12px 14px; font-weight: bold; display: flex; justify-content: space-between; align-items: center; font-size: 15px; flex-shrink: 0; }
+    #chat-mensagens { position: relative; flex: 1; padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; background: #fffbeb; font-size: 14px; line-height: 1.5; scroll-behavior: smooth; }
+    .msg-user { align-self: flex-end; background: #d83b18; color: white; padding: 10px 14px; border-radius: 14px 14px 2px 14px; max-width: 84%; word-wrap: break-word; }
+    .msg-bot { align-self: flex-start; background: #ffffff; border: 1px solid #fde68a; color: #202124; padding: 10px 14px; border-radius: 14px 14px 14px 2px; max-width: 90%; word-wrap: break-word; white-space: pre-wrap; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+    .msg-bot a { color: #d83b18; font-weight: bold; text-decoration: underline; word-break: break-all; }
+    .msg-bot a:hover { color: #9a3412; }
+    
+    @keyframes piscarZap {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    .digitando-zap {
+      color: #b45309;
+      font-style: italic;
+      font-weight: bold;
+      animation: piscarZap 1.2s infinite ease-in-out;
+    }
+
+    .btn-copiar-notion { margin-top: 8px; display: inline-block; background: #fffbeb; border: 1px solid #f59e0b; color: #b45309; font-size: 11px; font-weight: bold; padding: 4px 10px; border-radius: 12px; cursor: pointer; }
+    .btn-copiar-notion:hover { background: #fef3c7; }
+    #chat-rodape { display: flex; border-top: 1px solid #fde68a; padding: 8px; background: #fff; flex-shrink: 0; gap: 6px; }
+    #chat-input { flex: 1; min-width: 0; border: 1px solid #f59e0b; border-radius: 20px; padding: 9px 12px; font-size: 14px; outline: none; }
+    #chat-enviar-btn { background: #d83b18; color: white; border: none; border-radius: 20px; padding: 9px 14px; cursor: pointer; font-weight: bold; flex-shrink: 0; font-size: 13px; }
+    #chat-enviar-btn:disabled { background: #9aa0a6; }
+
+    @media (max-width: 480px) {
+      #chat-cabecalho { font-size: 13px; padding: 10px 12px; }
+      #chat-mensagens { font-size: 13px; padding: 10px; }
+      #chat-input { font-size: 16px; padding: 8px 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="chat-janela">
+    <div id="chat-cabecalho">
+      <span>🌰 Cajú — Assistente Virtual do PPG Letras</span>
+    </div>
+    <div id="chat-mensagens">
+      <div class="msg-bot">Olá! Eu sou o Cajú, assistente virtual do PPG Letras. Como posso ajudar você hoje?</div>
+    </div>
+    <div id="chat-rodape">
+      <input type="text" id="chat-input" placeholder="Digite sua pergunta..." onkeypress="if(event.key==='Enter') enviarMensagem()">
+      <button onclick="enviarMensagem()" id="chat-enviar-btn">Enviar</button>
+    </div>
+  </div>
+
+  <script>
+    const URL_APPS_SCRIPT = "https://script.google.com/macros/s/AKfycbx62hHP3LsPFSkxyKWq30Q3vd9bbiwIKzV72vJ8QuenN461iVU52b3N9-IwKfFliJXKmw/exec";
+    let historicoConversa = [];
+
+    function formatarRespostaBot(texto) {
+      let seguro = texto
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
+      seguro = seguro.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+
+      const regexMarkdown = new RegExp("\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)", "g");
+      seguro = seguro.replace(regexMarkdown, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+
+      const regexUrlPura = new RegExp('(^|[^"=])(https?:\\/\\/[^\\s<]+)', "g");
+      seguro = seguro.replace(regexUrlPura, function(match, prefixo, url) {
+        let pontuacaoFinal = "";
+        if (/[.,;:!?)]$/.test(url)) {
+          pontuacaoFinal = url.slice(-1);
+          url = url.slice(0, -1);
+        }
+        return prefixo + '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + '</a>' + pontuacaoFinal;
+      });
+
+      return seguro;
+    }
+
+    function copiarParaNotion(textoMarkdown, botao) {
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(textoMarkdown).then(function() {
+          const original = botao.textContent;
+          botao.textContent = "✅ Copiado para o Notion!";
+          setTimeout(function() { botao.textContent = original; }, 2000);
+        });
+      } else {
+        const areaTemp = document.createElement("textarea");
+        areaTemp.value = textoMarkdown;
+        document.body.appendChild(areaTemp);
+        areaTemp.select();
+        document.execCommand("copy");
+        document.body.removeChild(areaTemp);
+        const original = botao.textContent;
+        botao.textContent = "✅ Copiado para o Notion!";
+        setTimeout(function() { botao.textContent = original; }, 2000);
+      }
+    }
+
+    async function enviarMensagem() {
+      const input = document.getElementById("chat-input");
+      const btnEnviar = document.getElementById("chat-enviar-btn");
+      const areaMensagens = document.getElementById("chat-mensagens");
+      const texto = input.value.trim();
+
+      if (!texto) return;
+
+      const divUser = document.createElement("div");
+      divUser.className = "msg-user";
+      divUser.textContent = texto;
+      areaMensagens.appendChild(divUser);
+
+      input.value = "";
+      input.disabled = true;
+      btnEnviar.disabled = true;
+
+      const divDigitando = document.createElement("div");
+      divDigitando.className = "msg-bot digitando-zap";
+      divDigitando.textContent = "Cajú está digitando...";
+      areaMensagens.appendChild(divDigitando);
+      areaMensagens.scrollTop = areaMensagens.scrollHeight;
+
+      try {
+        const respostaHttp = await fetch(URL_APPS_SCRIPT, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            mensagem: texto,
+            historico: historicoConversa.slice(-8)
+          })
+        });
+
+        const dados = await respostaHttp.json();
+        const resposta = dados.resposta;
+
+        divDigitando.classList.remove("digitando-zap");
+        divDigitando.innerHTML = "";
+
+        const conteudoTexto = document.createElement("div");
+        conteudoTexto.innerHTML = formatarRespostaBot(resposta);
+        divDigitando.appendChild(conteudoTexto);
+
+        const btnCopiar = document.createElement("button");
+        btnCopiar.className = "btn-copiar-notion";
+        btnCopiar.textContent = "📋 Copiar para Notion";
+        btnCopiar.onclick = function() { copiarParaNotion(resposta, btnCopiar); };
+        divDigitando.appendChild(btnCopiar);
+
+        historicoConversa.push({ autor: "user", texto: texto });
+        historicoConversa.push({ autor: "bot", texto: resposta });
+
+        setTimeout(function() {
+          areaMensagens.scrollTop = divDigitando.offsetTop - 12;
+        }, 50);
+
+      } catch (erro) {
+        divDigitando.classList.remove("digitando-zap");
+        divDigitando.textContent = "Falha na conexão. Tente novamente.";
+      } finally {
+        input.disabled = false;
+        btnEnviar.disabled = false;
+        input.focus({ preventScroll: true });
+      }
+    }
+  </script>
+</body>
+</html>
+
